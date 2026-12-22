@@ -221,6 +221,15 @@
         </div>
     </div>
 
+    <!-- 📒 宿題の漢字 -->
+    <div id="hwModal" class="fixed inset-0 z-[57] hidden items-center justify-center bg-slate-900/60 backdrop-blur-sm p-3">
+        <div class="bg-white w-full max-w-md rounded-3xl border-4 border-amber-300 p-4 shadow-2xl max-h-[92vh] overflow-y-auto space-y-3">
+            <h3 class="font-black text-lg text-slate-800">📒 漢字帳に 書く漢字</h3>
+            <div id="hwBody"></div>
+            <button onclick="closeHomework()" class="btn-pop w-full py-3 bg-amber-500 text-white font-black rounded-2xl border-2 border-amber-400">とじる</button>
+        </div>
+    </div>
+
     <!-- しゅうきん（漢字） -->
     <div id="collectModal" class="fixed inset-0 z-[55] hidden items-center justify-center bg-slate-900/70 backdrop-blur-sm p-3">
         <div class="bg-white w-full max-w-sm rounded-3xl border-4 border-amber-300 p-4 text-center shadow-2xl">
@@ -419,6 +428,19 @@
                 <span class="px-3 py-2 bg-amber-500 text-white font-black text-xs rounded-xl whitespace-nowrap">かえる</span>
             </button>
 
+            <!-- 📝 ミニテスト（じゅぎょう用） -->
+            <div class="bg-white border-4 border-rose-300 rounded-3xl p-4 space-y-3">
+                <div class="flex items-center justify-between gap-2">
+                    <div>
+                        <h3 class="text-lg font-black text-rose-600">📝 ミニテスト</h3>
+                        <p class="text-xs font-bold text-slate-500">ヒントなしの 手書きテスト。まちがえた漢字が 今日の宿題！</p>
+                    </div>
+                    <div id="miniCounts" class="flex gap-1 flex-shrink-0"></div>
+                </div>
+                <button onclick="startWork('mini')" class="btn-pop w-full py-3 bg-rose-500 text-white font-black text-base rounded-2xl border-2 border-rose-400">テストを はじめる</button>
+                <button id="miniHwBtn" onclick="openHomework()" class="hidden btn-pop w-full py-2.5 bg-amber-50 text-amber-800 font-black text-sm rounded-2xl border-2 border-amber-300"></button>
+            </div>
+
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <button onclick="startWork('speed')" class="btn-pop bg-gradient-to-br from-sky-400 to-indigo-500 text-white p-4 rounded-3xl text-left border-2 border-sky-300 flex items-center justify-between">
                     <div class="space-y-1">
@@ -609,6 +631,7 @@
             <div class="bg-white border-4 border-indigo-300 rounded-3xl p-5 text-center space-y-4 shadow-lg">
                 <div class="inline-block px-4 py-1 bg-indigo-100 border border-indigo-300 text-indigo-700 font-black text-xs rounded-full">🎉 おしごと かんりょう！</div>
                 <div id="raceResultBanner" class="hidden rounded-2xl py-3 px-4 border-4"></div>
+                <div id="miniResult" class="hidden"></div>
                 <div id="resultCat" class="w-24 h-24 mx-auto rounded-full overflow-hidden bg-indigo-50 border-4 border-indigo-200"></div>
                 <h2 id="resultTitle" class="text-2xl font-black text-slate-800">おつかれさま！</h2>
                 <div class="bg-gradient-to-r from-amber-100 via-yellow-100 to-amber-100 border-2 border-amber-300 rounded-2xl p-4 space-y-1">
@@ -624,7 +647,7 @@
                     <div><p class="text-[10px] text-slate-400 font-bold">せいかいりつ</p><p id="resAccuracy" class="text-lg font-black text-amber-500 font-mono">100%</p></div>
                 </div>
                 <div id="resEggInfo" class="hidden"></div>
-                <div class="text-left bg-violet-50/70 p-3 rounded-2xl border border-violet-200">
+                <div id="weakPanel" class="text-left bg-violet-50/70 p-3 rounded-2xl border border-violet-200">
                     <p class="text-[11px] font-black text-violet-600 mb-1">🌙 ふくしゅうしたい 漢字（まちがえた・時間がかかった）</p>
                     <div id="sessionWeakList" class="flex flex-wrap gap-1.5"></div>
                 </div>
@@ -3320,6 +3343,457 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
         }
         function setUtGrade(g) { utGrade = g; playSound('tap'); renderUnitTests(); }
 
+        // ---------- 📝 ミニテスト（じゅぎょう用） ----------
+        // ・手書きだけ。答えの ヒントは 出さず、書きなおしは 1回だけ。とちゅうの 復習も なし
+        // ・前の ミニテストで まちがえた字を、問題の 3わりまで まぜる（べつの日に 書けたら 出なくなる）
+        // ・まちがえた字は「宿題の漢字」として その日の分を まとめて のこす（やりなおしても きえない）
+        function miniCount() { return [5, 10, 20].includes(gameData.miniCount) ? gameData.miniCount : 10; }
+        function setMiniCount(n) { gameData.miniCount = n; saveAllData(); playSound('tap'); renderMiniCard(); }
+        function miniToday() { return new Date().toLocaleDateString('ja-JP'); }
+        function miniQuestions() {
+            const pool = rangeKanji(), n = Math.min(miniCount(), pool.length);
+            const miss = gameData.miniMiss || {};
+            const again = shuffled(pool.filter(o => miss[o.k])).slice(0, Math.floor(n * 0.3));
+            const rest = shuffled(pool.filter(o => !again.includes(o))).slice(0, n - again.length);
+            return shuffled(again.concat(rest)).map(o => makeKanjiQ(o, 'tegaki'));
+        }
+        function saveMiniResult() {
+            const miss = gameData.miniMiss = gameData.miniMiss || {}, date = miniToday();
+            sessionResults.forEach(r => { if (!r.correct) miss[r.k] = date; else if (miss[r.k] !== date) delete miss[r.k]; });   // その日の やりなおしでは けさない
+            const hist = gameData.miniHist = gameData.miniHist || [];
+            let day = hist[0];
+            if (!day || day.date !== date) { day = { date, tests: [], miss: [] }; hist.unshift(day); }
+            day.tests.push({ range: rangeLabel(), ok: sessionResults.filter(r => r.correct).length, n: sessionResults.length });
+            sessionResults.filter(r => !r.correct).forEach(r => { if (!day.miss.some(m => m.k === r.k)) day.miss.push({ k: r.k, word: r.word, yomi: r.yomi }); });
+            gameData.miniHist = hist.slice(0, 20);
+        }
+        // 宿題の漢字帳に 書く 熟語（1字に 3つ）
+        const HW_WORDS = Object.fromEntries(`
+像:想像|そうぞう,画像|がぞう,仏像|ぶつぞう
+経:経験|けいけん,経由|けいゆ,経路|けいろ
+情:感情|かんじょう,友情|ゆうじょう,情報|じょうほう
+象:印象|いんしょう,対象|たいしょう,気象|きしょう
+絶:絶対|ぜったい,絶望|ぜつぼう,絶好|ぜっこう
+厚:厚生|こうせい,厚着|あつぎ,厚紙|あつがみ
+賞:賞品|しょうひん,入賞|にゅうしょう,賞状|しょうじょう
+状:年賀状|ねんがじょう,白状|はくじょう,状態|じょうたい
+喜:大喜び|おおよろこび,喜色|きしょく,悲喜|ひき
+解:解決|かいけつ,解答|かいとう,理解|りかい
+容:内容|ないよう,容器|ようき,美容|びよう
+技:技術|ぎじゅつ,特技|とくぎ,競技|きょうぎ
+術:手術|しゅじゅつ,美術|びじゅつ,芸術|げいじゅつ
+適:適当|てきとう,適切|てきせつ,快適|かいてき
+許:許可|きょか,許容|きょよう,特許|とっきょ
+可:許可|きょか,可決|かけつ,可能|かのう
+複:複数|ふくすう,複合|ふくごう,複雑|ふくざつ
+構:構成|こうせい,構造|こうぞう,結構|けっこう
+桜:桜色|さくらいろ,葉桜|はざくら,桜前線|さくらぜんせん
+銅:銅像|どうぞう,銅貨|どうか,青銅|せいどう
+破:読破|どくは,破産|はさん,破損|はそん
+修:修理|しゅうり,修正|しゅうせい,修学旅行|しゅうがくりょこう
+復:復習|ふくしゅう,回復|かいふく,往復|おうふく
+眼:眼科|がんか,肉眼|にくがん,眼球|がんきゅう
+停:停車|ていしゃ,停電|ていでん,停止|ていし
+祖:祖父|そふ,先祖|せんぞ,祖国|そこく
+準:準備|じゅんび,水準|すいじゅん,基準|きじゅん
+備:準備|じゅんび,設備|せつび,予備|よび
+貿:貿易|ぼうえき,貿易船|ぼうえきせん,貿易風|ぼうえきふう
+易:貿易|ぼうえき,安易|あんい,容易|ようい
+際:国際|こくさい,実際|じっさい,交際|こうさい
+潔:清潔|せいけつ,不潔|ふけつ,高潔|こうけつ
+質:質問|しつもん,品質|ひんしつ,性質|せいしつ
+報:報告|ほうこく,天気予報|てんきよほう,情報|じょうほう
+告:広告|こうこく,報告|ほうこく,予告|よこく
+属:金属|きんぞく,所属|しょぞく,付属|ふぞく
+確:正確|せいかく,確実|かくじつ,確定|かくてい
+識:知識|ちしき,意識|いしき,常識|じょうしき
+因:原因|げんいん,要因|よういん,勝因|しょういん
+造:木造|もくぞう,製造|せいぞう,造花|ぞうか
+似:似顔絵|にがおえ,類似|るいじ,空似|そらに
+限:限界|げんかい,期限|きげん,制限|せいげん
+留:留守|るす,留学|りゅうがく,停留所|ていりゅうじょ
+現:表現|ひょうげん,現実|げんじつ,出現|しゅつげん
+接:接近|せっきん,直接|ちょくせつ,面接|めんせつ
+応:応用|おうよう,反応|はんのう,応接|おうせつ
+勢:大勢|おおぜい,勢力|せいりょく,情勢|じょうせい
+河:運河|うんが,河原|かわら,河口|かこう
+歴:歴史|れきし,歴代|れきだい,学歴|がくれき
+史:歴史|れきし,史上|しじょう,史実|しじつ
+幹:新幹線|しんかんせん,幹部|かんぶ,根幹|こんかん
+招:招待|しょうたい,招集|しょうしゅう,手招き|てまねき
+句:句読点|くとうてん,文句|もんく,語句|ごく
+常:日常|にちじょう,常識|じょうしき,正常|せいじょう
+序:順序|じゅんじょ,序列|じょれつ,序文|じょぶん
+武:武士|ぶし,武器|ぶき,武力|ぶりょく
+士:武士|ぶし,運転士|うんてんし,力士|りきし
+資:資料|しりょう,物資|ぶっし,資格|しかく
+査:調査|ちょうさ,査定|さてい,検査|けんさ
+性:性質|せいしつ,相性|あいしょう,個性|こせい
+非:非常口|ひじょうぐち,非公式|ひこうしき,非行|ひこう
+総:総合|そうごう,総理大臣|そうりだいじん,総会|そうかい
+測:観測|かんそく,測定|そくてい,予測|よそく
+舎:校舎|こうしゃ,宿舎|しゅくしゃ,牛舎|ぎゅうしゃ
+往:往来|おうらい,往路|おうろ,往復|おうふく
+演:出演|しゅつえん,演説|えんぜつ,演技|えんぎ
+刊:朝刊|ちょうかん,夕刊|ゆうかん,週刊|しゅうかん
+肥:肥料|ひりょう,肥満|ひまん,肥大|ひだい
+製:製品|せいひん,手製|てせい,製作|せいさく
+謝:感謝|かんしゃ,謝罪|しゃざい,月謝|げっしゃ
+罪:無罪|むざい,犯罪|はんざい,罪人|ざいにん
+暴:暴力|ぼうりょく,暴風|ぼうふう,暴走|ぼうそう
+防:予防|よぼう,消防|しょうぼう,防災|ぼうさい
+鉱:鉱石|こうせき,鉱山|こうざん,鉱物|こうぶつ
+績:成績|せいせき,実績|じっせき,業績|ぎょうせき
+志:意志|いし,志望|しぼう,志願|しがん
+航:航海|こうかい,航空|こうくう,出航|しゅっこう
+夢:夢中|むちゅう,悪夢|あくむ,初夢|はつゆめ
+編:編集|へんしゅう,長編|ちょうへん,編成|へんせい
+険:険悪|けんあく,保険|ほけん,危険|きけん
+断:横断|おうだん,判断|はんだん,決断|けつだん
+境:国境|こっきょう,境界|きょうかい,境内|けいだい
+態:態度|たいど,状態|じょうたい,事態|じたい
+逆:逆転|ぎゃくてん,逆上がり|さかあがり,反逆|はんぎゃく
+判:判断|はんだん,判定|はんてい,評判|ひょうばん
+圧:気圧|きあつ,圧力|あつりょく,血圧|けつあつ
+得:得意|とくい,得点|とくてん,習得|しゅうとく
+比:比例|ひれい,対比|たいひ,比重|ひじゅう
+政:政治|せいじ,行政|ぎょうせい,政府|せいふ
+興:興味|きょうみ,復興|ふっこう,興行|こうぎょう
+示:指示|しじ,表示|ひょうじ,暗示|あんじ
+張:主張|しゅちょう,出張|しゅっちょう,見張り|みはり
+個:個人|こじん,一個|いっこ,個性|こせい
+支:支店|してん,支出|ししゅつ,支持|しじ
+迷:迷路|めいろ,迷信|めいしん,低迷|ていめい
+在:現在|げんざい,不在|ふざい,在校生|ざいこうせい
+独:独立|どくりつ,独特|どくとく,単独|たんどく
+弁:弁当|べんとう,弁解|べんかい,答弁|とうべん
+検:検査|けんさ,点検|てんけん,検定|けんてい
+提:提案|ていあん,提出|ていしゅつ,前提|ぜんてい
+寄:寄付|きふ,寄生|きせい,最寄り|もより
+余:余分|よぶん,余計|よけい,余白|よはく
+仏:大仏|だいぶつ,仏像|ぶつぞう,仏教|ぶっきょう
+貸:貸し出し|かしだし,貸し切り|かしきり,貸家|かしや
+効:効果|こうか,有効|ゆうこう,効力|こうりょく
+条:条件|じょうけん,条約|じょうやく,条例|じょうれい
+件:事件|じけん,用件|ようけん,条件|じょうけん
+保:保健|ほけん,保護|ほご,保育園|ほいくえん
+評:評判|ひょうばん,評価|ひょうか,好評|こうひょう
+価:物価|ぶっか,定価|ていか,評価|ひょうか
+賛:賛成|さんせい,賛同|さんどう,賞賛|しょうさん
+妻:夫妻|ふさい,妻子|さいし,良妻|りょうさい
+混:混雑|こんざつ,混合|こんごう,混同|こんどう
+雑:雑木林|ぞうきばやし,雑草|ざっそう,雑音|ざつおん
+略:省略|しょうりゃく,略図|りゃくず,計略|けいりゃく
+採:採集|さいしゅう,採点|さいてん,採用|さいよう
+禁:禁止|きんし,禁物|きんもつ,解禁|かいきん
+能:能力|のうりょく,才能|さいのう,性能|せいのう
+過:過去|かこ,通過|つうか,過程|かてい
+程:程度|ていど,日程|にってい,過程|かてい
+豊:豊富|ほうふ,豊作|ほうさく,豊漁|ほうりょう
+布:毛布|もうふ,配布|はいふ,分布|ぶんぷ
+減:減少|げんしょう,増減|ぞうげん,加減|かげん
+護:保護|ほご,護身|ごしん,弁護士|べんごし
+再:再生|さいせい,再会|さいかい,再現|さいげん
+増:増加|ぞうか,増減|ぞうげん,増水|ぞうすい
+証:証明|しょうめい,保証|ほしょう,証言|しょうげん
+責:責任|せきにん,重責|じゅうせき,責務|せきむ
+任:任意|にんい,責任|せきにん,任命|にんめい
+統:統一|とういつ,伝統|でんとう,統計|とうけい
+酸:酸素|さんそ,酸性|さんせい,酸味|さんみ
+素:素材|そざい,素直|すなお,要素|ようそ
+設:設計|せっけい,建設|けんせつ,設備|せつび
+授:授業|じゅぎょう,教授|きょうじゅ,授受|じゅじゅ
+紀:世紀|せいき,紀行文|きこうぶん,風紀|ふうき
+財:財産|ざいさん,財布|さいふ,文化財|ぶんかざい
+脈:山脈|さんみゃく,文脈|ぶんみゃく,動脈|どうみゃく
+織:組織|そしき,織物|おりもの,毛織物|けおりもの
+築:建築|けんちく,新築|しんちく,改築|かいちく
+旧:旧式|きゅうしき,旧友|きゅうゆう,復旧|ふっきゅう
+規:規則|きそく,定規|じょうぎ,新規|しんき
+則:規則|きそく,反則|はんそく,原則|げんそく
+貯:貯金|ちょきん,貯水池|ちょすいち,貯水|ちょすい
+型:大型|おおがた,小型|こがた,新型|しんがた
+液:液体|えきたい,血液|けつえき,消化液|しょうかえき
+基:基本|きほん,基地|きち,基準|きじゅん
+額:金額|きんがく,総額|そうがく,半額|はんがく
+故:事故|じこ,故人|こじん,故意|こい
+婦:夫婦|ふうふ,主婦|しゅふ,婦人|ふじん
+救:救急車|きゅうきゅうしゃ,救助|きゅうじょ,救出|きゅうしゅつ
+格:合格|ごうかく,性格|せいかく,資格|しかく
+職:職業|しょくぎょう,職員室|しょくいんしつ,職場|しょくば
+移:移動|いどう,移転|いてん,移住|いじゅう
+墓:墓地|ぼち,墓石|はかいし,墓参り|はかまいり
+義:正義|せいぎ,意義|いぎ,義務|ぎむ
+殺:殺風景|さっぷうけい,殺気|さっき,必殺|ひっさつ
+貧:貧血|ひんけつ,貧富|ひんぷ,貧弱|ひんじゃく
+版:出版|しゅっぱん,版画|はんが,初版|しょはん
+述:記述|きじゅつ,述語|じゅつご,口述|こうじゅつ
+仮:仮定|かてい,仮面|かめん,仮説|かせつ
+飼:飼育|しいく,飼料|しりょう,飼い主|かいぬし
+綿:綿花|めんか,綿雪|わたゆき,木綿|もめん
+居:居間|いま,住居|じゅうきょ,同居|どうきょ
+永:永遠|えいえん,永久|えいきゅう,永住|えいじゅう
+久:永久|えいきゅう,持久力|じきゅうりょく,持久走|じきゅうそう
+毒:消毒|しょうどく,中毒|ちゅうどく,有毒|ゆうどく
+営:営業|えいぎょう,運営|うんえい,経営|けいえい
+犯:犯人|はんにん,防犯|ぼうはん,犯罪|はんざい
+講:講演|こうえん,講習|こうしゅう,講師|こうし
+師:教師|きょうし,医師|いし,漁師|りょうし
+精:精神|せいしん,精米|せいまい,精読|せいどく
+慣:習慣|しゅうかん,慣例|かんれい,慣用句|かんようく
+囲:周囲|しゅうい,包囲|ほうい,囲み記事|かこみきじ
+益:利益|りえき,有益|ゆうえき,無益|むえき
+災:災害|さいがい,火災|かさい,防災|ぼうさい
+枝:枝豆|えだまめ,小枝|こえだ,枝葉|えだは
+費:消費|しょうひ,食費|しょくひ,費用|ひよう
+税:税金|ぜいきん,消費税|しょうひぜい,税関|ぜいかん
+制:制服|せいふく,制度|せいど,制限|せいげん
+衛:衛生|えいせい,人工衛星|じんこうえいせい,守衛|しゅえい
+耕:耕作|こうさく,農耕|のうこう,耕地|こうち
+損:損害|そんがい,損失|そんしつ,破損|はそん
+粉:花粉|かふん,粉末|ふんまつ,粉雪|こなゆき
+均:平均|へいきん,均等|きんとう,均一|きんいつ
+輸:輸出|ゆしゅつ,輸入|ゆにゅう,輸送|ゆそう
+団:団体|だんたい,布団|ふとん,団結|だんけつ
+務:事務|じむ,任務|にんむ,義務|ぎむ
+快:快晴|かいせい,快適|かいてき,軽快|けいかい
+燃:燃料|ねんりょう,燃焼|ねんしょう,不燃|ふねん
+率:確率|かくりつ,能率|のうりつ,引率|いんそつ
+領:領土|りょうど,大統領|だいとうりょう,要領|ようりょう
+導:指導|しどう,導入|どうにゅう,先導|せんどう
+堂:食堂|しょくどう,堂々|どうどう,本堂|ほんどう
+視:視力|しりょく,無視|むし,視野|しや
+砂:砂場|すなば,土砂|どしゃ,砂金|さきん
+腹:空腹|くうふく,満腹|まんぷく,腹痛|ふくつう
+段:階段|かいだん,手段|しゅだん,段落|だんらく
+並:並木|なみき,並列|へいれつ,足並み|あしなみ
+降:以降|いこう,降水量|こうすいりょう,下降|かこう
+認:確認|かくにん,認識|にんしき,公認|こうにん
+洗:洗面所|せんめんじょ,洗顔|せんがん,水洗|すいせん
+異:異常|いじょう,異国|いこく,異変|いへん
+純:単純|たんじゅん,純白|じゅんぱく,純真|じゅんしん
+射:注射|ちゅうしゃ,発射|はっしゃ,反射|はんしゃ
+背:背中|せなか,背景|はいけい,背骨|せぼね
+捨:四捨五入|ししゃごにゅう,取捨|しゅしゃ,捨て身|すてみ
+舌:舌先|したさき,弁舌|べんぜつ,毒舌|どくぜつ
+乱:混乱|こんらん,乱暴|らんぼう,反乱|はんらん
+域:地域|ちいき,区域|くいき,流域|りゅういき
+誌:雑誌|ざっし,日誌|にっし,週刊誌|しゅうかんし
+映:映画|えいが,映像|えいぞう,反映|はんえい
+拡:拡大|かくだい,拡張|かくちょう,拡散|かくさん
+展:発展|はってん,展示|てんじ,展開|てんかい
+蔵:冷蔵庫|れいぞうこ,貯蔵|ちょぞう,土蔵|どぞう
+訪:訪問|ほうもん,来訪|らいほう,訪日|ほうにち
+我:自我|じが,我流|がりゅう,無我夢中|むがむちゅう
+承:承知|しょうち,伝承|でんしょう,承認|しょうにん
+蒸:蒸気|じょうき,蒸発|じょうはつ,水蒸気|すいじょうき
+処:処理|しょり,処分|しょぶん,対処|たいしょ
+就:就職|しゅうしょく,就任|しゅうにん,就学|しゅうがく
+臨:臨時|りんじ,臨海|りんかい,臨場感|りんじょうかん
+従:従来|じゅうらい,従業員|じゅうぎょういん,服従|ふくじゅう
+恩:恩人|おんじん,恩返し|おんがえし,恩師|おんし
+裁:裁判|さいばん,裁断|さいだん,独裁|どくさい
+律:法律|ほうりつ,規律|きりつ,自律|じりつ
+脳:頭脳|ずのう,首脳|しゅのう,脳波|のうは
+臓:心臓|しんぞう,内臓|ないぞう,臓器|ぞうき
+腸:大腸|だいちょう,胃腸|いちょう,小腸|しょうちょう
+肺:肺活量|はいかつりょう,肺臓|はいぞう,心肺|しんぱい
+胃:胃薬|いぐすり,胃腸|いちょう,胃液|いえき
+私:私立|しりつ,私服|しふく,私語|しご
+密:密集|みっしゅう,親密|しんみつ,秘密|ひみつ
+呼:呼吸|こきゅう,点呼|てんこ,呼応|こおう
+吸:呼吸|こきゅう,吸収|きゅうしゅう,吸引|きゅういん
+存:存在|そんざい,保存|ほぞん,生存|せいぞん
+刻:時刻|じこく,深刻|しんこく,夕刻|ゆうこく
+激:感激|かんげき,急激|きゅうげき,激流|げきりゅう
+簡:簡単|かんたん,簡易|かんい,簡潔|かんけつ
+机:机上|きじょう,学習机|がくしゅうづくえ,勉強机|べんきょうづくえ
+難:難問|なんもん,困難|こんなん,災難|さいなん
+疑:疑問|ぎもん,質疑|しつぎ,容疑者|ようぎしゃ
+券:乗車券|じょうしゃけん,入場券|にゅうじょうけん,食券|しょっけん
+障:障害|しょうがい,故障|こしょう,保障|ほしょう
+派:立派|りっぱ,派手|はで,派生|はせい
+警:警察|けいさつ,警告|けいこく,警備|けいび
+署:消防署|しょうぼうしょ,署名|しょめい,部署|ぶしょ
+銭:金銭|きんせん,小銭|こぜに,銭湯|せんとう
+勤:通勤|つうきん,勤務|きんむ,出勤|しゅっきん
+諸:諸国|しょこく,諸島|しょとう,諸問題|しょもんだい
+供:子供|こども,提供|ていきょう,供給|きょうきゅう
+収:収入|しゅうにゅう,回収|かいしゅう,収集|しゅうしゅう
+納:納得|なっとく,納税|のうぜい,収納|しゅうのう
+枚:一枚|いちまい,枚数|まいすう,大枚|たいまい
+染:感染|かんせん,伝染|でんせん,染料|せんりょう
+宣:宣言|せんげん,宣伝|せんでん,宣教師|せんきょうし
+暮:夕暮れ|ゆうぐれ,日暮れ|ひぐれ,一人暮らし|ひとりぐらし
+探:探検|たんけん,探究|たんきゅう,探知|たんち
+座:座席|ざせき,正座|せいざ,星座|せいざ
+幼:幼虫|ようちゅう,幼児|ようじ,幼少|ようしょう
+著:著者|ちょしゃ,名著|めいちょ,著作権|ちょさくけん
+権:権利|けんり,人権|じんけん,権力|けんりょく
+尊:尊重|そんちょう,尊敬|そんけい,自尊心|じそんしん
+庁:県庁|けんちょう,庁舎|ちょうしゃ,気象庁|きしょうちょう
+装:服装|ふくそう,装置|そうち,改装|かいそう
+届:届け出|とどけで,欠席届|けっせきとどけ,届け先|とどけさき
+沿:沿岸|えんがん,沿線|えんせん,沿道|えんどう
+冊:一冊|いっさつ,冊子|さっし,冊数|さっすう
+宇:宇宙|うちゅう,宇宙船|うちゅうせん,宇宙人|うちゅうじん
+宙:宇宙|うちゅう,宙返り|ちゅうがえり,宇宙船|うちゅうせん
+俳:俳句|はいく,俳人|はいじん,俳優|はいゆう
+誤:誤解|ごかい,誤算|ごさん,誤答|ごとう
+幕:開幕|かいまく,幕府|ばくふ,字幕|じまく
+晩:今晩|こんばん,晩ご飯|ばんごはん,毎晩|まいばん
+模:模型|もけい,模様|もよう,規模|きぼ
+窓:窓口|まどぐち,車窓|しゃそう,同窓会|どうそうかい
+延:延長|えんちょう,延期|えんき,延着|えんちゃく
+論:論文|ろんぶん,結論|けつろん,議論|ぎろん
+樹:樹木|じゅもく,果樹園|かじゅえん,樹立|じゅりつ
+覧:展覧会|てんらんかい,一覧|いちらん,回覧|かいらん
+値:価値|かち,値段|ねだん,数値|すうち
+源:資源|しげん,電源|でんげん,水源|すいげん
+退:退院|たいいん,引退|いんたい,後退|こうたい
+厳:厳重|げんじゅう,厳禁|げんきん,厳守|げんしゅ
+優:優勝|ゆうしょう,優先|ゆうせん,優勢|ゆうせい
+推:推理|すいり,推測|すいそく,推進|すいしん
+貴:貴重|きちょう,貴族|きぞく,高貴|こうき
+策:対策|たいさく,政策|せいさく,散策|さんさく
+縮:縮小|しゅくしょう,短縮|たんしゅく,縮図|しゅくず
+棒:鉄棒|てつぼう,棒グラフ|ぼうグラフ,相棒|あいぼう
+熟:熟語|じゅくご,半熟|はんじゅく,成熟|せいじゅく
+尺:尺八|しゃくはち,縮尺|しゅくしゃく,尺度|しゃくど
+寸:一寸|いっすん,寸法|すんぽう,寸前|すんぜん
+揮:指揮|しき,発揮|はっき,指揮者|しきしゃ
+痛:頭痛|ずつう,苦痛|くつう,痛感|つうかん
+批:批判|ひはん,批評|ひひょう,批評家|ひひょうか
+傷:負傷|ふしょう,重傷|じゅうしょう,傷口|きずぐち
+若:若者|わかもの,若葉|わかば,若草|わかくさ
+閉:閉会|へいかい,開閉|かいへい,密閉|みっぺい
+遺:遺産|いさん,遺伝|いでん,遺品|いひん
+翌:翌日|よくじつ,翌年|よくねん,翌朝|よくあさ
+縦:縦断|じゅうだん,縦横|じゅうおう,縦書き|たてがき
+頂:頂上|ちょうじょう,山頂|さんちょう,頂点|ちょうてん
+忠:忠実|ちゅうじつ,忠告|ちゅうこく,忠誠|ちゅうせい
+誠:誠実|せいじつ,誠意|せいい,忠誠|ちゅうせい
+敵:無敵|むてき,強敵|きょうてき,敵対|てきたい
+蚕:養蚕|ようさん,蚕糸|さんし,蚕業|さんぎょう
+己:自己|じこ,利己的|りこてき,自己中心|じこちゅうしん
+除:除外|じょがい,除雪|じょせつ,解除|かいじょ
+仁:仁王|におう,仁愛|じんあい,仁義|じんぎ
+泉:温泉|おんせん,源泉|げんせん,泉水|せんすい
+裏:表裏|ひょうり,裏口|うらぐち,裏側|うらがわ
+系:体系|たいけい,太陽系|たいようけい,系統|けいとう
+盟:同盟|どうめい,加盟|かめい,連盟|れんめい
+欲:食欲|しょくよく,意欲|いよく,欲求|よっきゅう
+株:株式会社|かぶしきがいしゃ,株価|かぶか,切り株|きりかぶ
+善:善意|ぜんい,改善|かいぜん,親善|しんぜん
+班:班長|はんちょう,各班|かくはん,救護班|きゅうごはん
+危:危険|きけん,危機|きき,危害|きがい
+割:役割|やくわり,割合|わりあい,分割|ぶんかつ
+否:安否|あんぴ,否定|ひてい,賛否|さんぴ
+至:至急|しきゅう,必至|ひっし,夏至|げし
+宅:住宅|じゅうたく,帰宅|きたく,自宅|じたく
+糖:砂糖|さとう,糖分|とうぶん,果糖|かとう
+紅:紅茶|こうちゃ,口紅|くちべに,紅白|こうはく
+卵:産卵|さんらん,卵黄|らんおう,卵白|らんぱく
+乳:牛乳|ぎゅうにゅう,乳歯|にゅうし,乳児|にゅうじ
+創:創作|そうさく,創造|そうぞう,独創的|どくそうてき
+奏:演奏|えんそう,合奏|がっそう,独奏|どくそう
+誕:誕生日|たんじょうび,誕生|たんじょう,生誕|せいたん
+困:困難|こんなん,困苦|こんく,貧困|ひんこん
+看:看護師|かんごし,看板|かんばん,看病|かんびょう
+筋:筋肉|きんにく,筋力|きんりょく,鉄筋|てっきん
+盛:盛大|せいだい,全盛期|ぜんせいき,大盛り|おおもり
+骨:骨折|こっせつ,骨格|こっかく,背骨|せぼね
+巻:上巻|じょうかん,絵巻物|えまきもの,巻末|かんまつ
+宝:宝石|ほうせき,国宝|こくほう,宝物|たからもの
+郷:郷土|きょうど,故郷|こきょう,同郷|どうきょう
+敬:敬語|けいご,尊敬|そんけい,敬老|けいろう
+秘:秘密|ひみつ,神秘|しんぴ,秘書|ひしょ
+聖:神聖|しんせい,聖火|せいか,聖書|せいしょ
+絹:絹糸|きぬいと,絹織物|きぬおりもの,人絹|じんけん
+拝:拝見|はいけん,参拝|さんぱい,拝借|はいしゃく
+鋼:鉄鋼|てっこう,鋼鉄|こうてつ,製鋼|せいこう
+亡:死亡|しぼう,亡命|ぼうめい,存亡|そんぼう
+干:干満|かんまん,干潮|かんちょう,物干し|ものほし
+衆:公衆|こうしゅう,観衆|かんしゅう,民衆|みんしゅう
+郵:郵便|ゆうびん,郵送|ゆうそう,郵便局|ゆうびんきょく
+賃:運賃|うんちん,家賃|やちん,賃金|ちんぎん
+孝:孝行|こうこう,親孝行|おやこうこう,不孝|ふこう
+預:預金|よきん,預金通帳|よきんつうちょう,預かり物|あずかりもの
+穀:穀物|こくもつ,雑穀|ざっこく,穀類|こくるい
+俵:米俵|こめだわら,土俵|どひょう,一俵|いっぴょう
+訳:通訳|つうやく,言い訳|いいわけ,英訳|えいやく
+忘:忘れ物|わすれもの,年忘れ|としわすれ,備忘録|びぼうろく
+暖:温暖|おんだん,暖流|だんりゅう,寒暖|かんだん
+詞:歌詞|かし,名詞|めいし,動詞|どうし
+朗:朗読|ろうどく,明朗|めいろう,朗報|ろうほう
+胸:度胸|どきょう,胸囲|きょうい,胸中|きょうちゅう
+片:片手|かたて,破片|はへん,片道|かたみち
+劇:劇場|げきじょう,演劇|えんげき,劇団|げきだん
+将:将来|しょうらい,主将|しゅしょう,武将|ぶしょう
+皇:天皇|てんのう,皇居|こうきょ,皇后|こうごう
+后:皇后|こうごう,皇后陛下|こうごうへいか,皇太后|こうたいごう
+陛:陛下|へいか,天皇陛下|てんのうへいか,皇后陛下|こうごうへいか
+憲:憲法|けんぽう,立憲|りっけん,憲章|けんしょう
+党:政党|せいとう,野党|やとう,党首|とうしゅ
+閣:内閣|ないかく,天守閣|てんしゅかく,閣議|かくぎ
+革:改革|かいかく,革命|かくめい,皮革|ひかく
+宗:宗教|しゅうきょう,宗派|しゅうは,改宗|かいしゅう
+垂:垂直|すいちょく,垂線|すいせん,雨垂れ|あまだれ
+層:地層|ちそう,高層ビル|こうそうビル,断層|だんそう
+磁:磁石|じしゃく,磁気|じき,磁力|じりょく
+操:体操|たいそう,操作|そうさ,操縦|そうじゅう
+補:候補|こうほ,補助|ほじょ,補欠|ほけつ
+担:担任|たんにん,負担|ふたん,分担|ぶんたん
+姿:姿勢|しせい,容姿|ようし,後ろ姿|うしろすがた
+討:討論|とうろん,検討|けんとう,討議|とうぎ
+専:専門|せんもん,専用|せんよう,専念|せんねん
+潮:満潮|まんちょう,干潮|かんちょう,風潮|ふうちょう
+針:方針|ほうしん,針金|はりがね,秒針|びょうしん
+穴:落とし穴|おとしあな,穴場|あなば,節穴|ふしあな
+灰:灰色|はいいろ,石灰|せっかい,火山灰|かざんばい
+奮:興奮|こうふん,奮起|ふんき,奮発|ふんぱつ
+済:経済|けいざい,返済|へんさい,救済|きゅうさい`.trim().split('\n').map(l => { const [k, ws] = l.split(':'); return [k, ws.split(',').map(w => w.split('|'))]; }));
+        function hwListHtml(list) {
+            return '<div class="space-y-1.5 text-left">' + list.map(m => {
+                const ws = HW_WORDS[m.k] || [], inList = ws.some(w => w[0] === m.word);
+                const row = (w, y, hit) => `<span class="block kj text-lg leading-snug ${hit ? 'text-rose-600' : 'text-slate-700'}">${escapeHtml(w)}（${escapeHtml(y)}）${hit ? '<span class="text-[10px] font-black"> ←テストに出た</span>' : ''}</span>`;
+                return `<div class="flex items-center gap-3 bg-amber-50 border-2 border-amber-200 rounded-2xl px-3 py-2">
+                    <span class="kj text-5xl text-slate-800 leading-none flex-shrink-0">${escapeHtml(m.k)}</span>
+                    <span class="min-w-0">${inList ? '' : row(m.word, m.yomi, true)}${ws.map(w => row(w[0], w[1], w[0] === m.word)).join('')}</span></div>`;
+            }).join('') + '</div>';
+        }
+        function renderMiniCard() {
+            const box = document.getElementById('miniCounts');
+            if (!box) return;
+            box.innerHTML = [5, 10, 20].map(n => `<button type="button" onclick="setMiniCount(${n})" class="px-2.5 py-2 rounded-xl border-2 font-black text-xs ${n === miniCount() ? 'bg-rose-500 text-white border-rose-400' : 'bg-white text-slate-500 border-slate-200'}">${n}もん</button>`).join('');
+            const day = (gameData.miniHist || [])[0], b = document.getElementById('miniHwBtn');
+            b.classList.toggle('hidden', !day);
+            if (day) b.textContent = `📒 宿題の漢字を 見る（${day.date === miniToday() ? '今日' : day.date}・${day.miss.length}字）`;
+        }
+        function renderMiniResult() {
+            const mini = currentWorkType === 'mini', el = document.getElementById('miniResult');
+            el.classList.toggle('hidden', !mini);
+            document.getElementById('weakPanel').classList.toggle('hidden', mini);
+            if (!mini) return;
+            const ok = sessionResults.filter(r => r.correct).length, miss = gameData.miniHist[0].miss;
+            document.getElementById('resultTitle').textContent = 'ミニテスト おつかれさま！';
+            el.innerHTML = `<p class="text-xs font-black text-slate-500">${escapeHtml(currentUserName || '')}　${miniToday()}　${escapeHtml(rangeLabel())}</p>
+                <p class="font-black text-rose-600 my-2"><span class="text-6xl">${ok}</span><span class="text-2xl"> / ${sessionResults.length}</span></p>`
+                + (miss.length ? `<p class="text-base font-black text-amber-800 mb-2">📒 今日の宿題：漢字帳に 書く ${miss.length}字（熟語も 3つずつ）</p>${hwListHtml(miss)}` : '<p class="text-base font-black text-emerald-600">🎉 ぜんぶ 書けた！</p>');
+        }
+        function openHomework() {
+            const hist = gameData.miniHist || [];
+            document.getElementById('hwBody').innerHTML = hist.map((d, i) => {
+                const head = `${d.date}　${d.tests.map(t => `${t.ok}/${t.n}`).join('、')}`;
+                const body = d.miss.length ? hwListHtml(d.miss) : '<p class="text-sm font-black text-emerald-600">🎉 ぜんぶ 書けた！</p>';
+                return i === 0 ? `<p class="text-sm font-black text-slate-600 mb-2">${head}</p>${body}${hist.length > 1 ? '<p class="text-xs font-black text-slate-400 mt-4">これまでの ミニテスト</p>' : ''}`
+                    : `<details class="border-b border-slate-200 py-2"><summary class="text-sm font-black text-slate-600 cursor-pointer">${head}　<span class="kj">${d.miss.map(m => escapeHtml(m.k)).join('')}</span></summary><div class="mt-2">${body}</div></details>`;
+            }).join('');
+            const m = document.getElementById('hwModal');
+            m.classList.remove('hidden'); m.classList.add('flex');
+        }
+        function closeHomework() { const m = document.getElementById('hwModal'); m.classList.add('hidden'); m.classList.remove('flex'); }
+
         // ---------- 手書きパッド ----------
         function tegakiPadHtml(k) {
             return `<div class="col-span-2 flex flex-col items-center gap-2">
@@ -3455,6 +3929,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
             activeCat: 'aka',
             unlockedCats: ['aka'],
             clearedUnits: [],
+            miniCount: 10, miniHist: [], miniMiss: {},
             kanjiRange: { sel: 'term', range: [0, 1], units: [] },
             catExp: 0,
             hunger: 60,
@@ -4426,6 +4901,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
         function renderDanButtons() {
             renderUnitTests();
             renderKanjiRangeCard();
+            renderMiniCard();
         }
 
         // ==================== 漢字ゲーム ====================
@@ -4452,10 +4928,10 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
             gScreen.classList.remove('hidden');
             gScreen.classList.add('flex');
 
-            const modeLabels = { speed: '⚡ スピードアタック', weakness: '🎯 にがて退治 (高収入)', race: '🏁 シバイヌ大レース', unit: `🎓 ${uname(UN[unit] || UN[0])} テスト`, tegaki: '✏️ 手書きれんしゅう' };
+            const modeLabels = { speed: '⚡ スピードアタック', weakness: '🎯 にがて退治 (高収入)', race: '🏁 シバイヌ大レース', unit: `🎓 ${uname(UN[unit] || UN[0])} テスト`, tegaki: '✏️ 手書きれんしゅう', mini: '📝 ミニテスト' };
             document.getElementById('workModeBadge').textContent = modeLabels[type] || 'おしごと';
             document.getElementById('liveTimer').textContent = '0.0';
-            document.getElementById('fastHint').classList.toggle('hidden', type === 'tegaki');
+            document.getElementById('fastHint').classList.toggle('hidden', type === 'tegaki' || type === 'mini');
             document.getElementById('qTag').textContent = '';
             document.getElementById('qWord').innerHTML = '…';
             document.getElementById('qAsk').textContent = '';
@@ -4520,6 +4996,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
         }
 
         function generateQuestions(type, unit) {
+            if (type === 'mini') return miniQuestions();
             if (type === 'unit') {
                 return shuffled(KJ.filter(o => o.u === unit)).map((o, i) => makeKanjiQ(o, i % 2 ? 'kaki' : 'yomi'));
             }
@@ -4637,6 +5114,16 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
             try { res = kcJudge(tgStrokes, q.k); } catch (e) { console.error(e); res = { ok: false, top: '' }; }
             if (res.ok) { tgShowMark(true); judgeAnswer(true); return; }
             tgTries++;
+            if (currentWorkType === 'mini' && !reviewMode) {   // ミニテスト：ヒントなし・書きなおし 1回だけ
+                if (tgTries < 2) {
+                    showFeedback('読みとれなかったよ。ていねいに もう1回だけ 書いてみよう', 'text-amber-600');
+                    tegakiClear();
+                    return;
+                }
+                tgShowMark(false);
+                judgeAnswer(false);
+                return;
+            }
             if (tgTries < 3) {
                 playSound('wrong');
                 const pad = document.getElementById('tgPad');
@@ -4854,7 +5341,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
             }
             currentQuestionIndex++;
             // 10もんごと（と さいご）に ふくしゅう。レースは ゴールしてから
-            const blockEnd = currentWorkType !== 'race' && (currentQuestionIndex % REVIEW_EVERY === 0 || currentQuestionIndex >= questionQueue.length);
+            const blockEnd = currentWorkType !== 'race' && currentWorkType !== 'mini' && (currentQuestionIndex % REVIEW_EVERY === 0 || currentQuestionIndex >= questionQueue.length);
             const seq = workSeq;
             setTimeout(() => { if (seq === workSeq) (blockEnd ? endOfBlock : loadNextQuestion)(); }, ok ? (tegaki ? 1100 : 500) : (tegaki ? 2200 : 1500));
         }
@@ -6061,7 +6548,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
                 modeBonus = 40;
                 fxPlus += 40;
                 bonusNote += ` + 🥷しのびの報酬 40円`;
-            } else if (currentWorkType === 'tegaki') {
+            } else if (currentWorkType === 'tegaki' || currentWorkType === 'mini') {
                 modeBonus = correctCount * 10;
                 bonusNote += ` + ✏️書けたボーナス ${modeBonus}円`;
             } else if (currentWorkType === 'unit') {
@@ -6076,7 +6563,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
             // 単元テストは 問題の数で お給料が かわる（10もんで ふつう）
             let easyMult = 1;
-            if (currentWorkType === 'unit') easyMult = Math.max(0.5, Math.min(2, sessionResults.length / 10));
+            if (currentWorkType === 'unit' || currentWorkType === 'mini') easyMult = Math.max(0.5, Math.min(2, sessionResults.length / 10));
             const workPay = Math.round((basePay + fastBonus + comboBonus + modeBonus) * easyMult);
             if (easyMult !== 1) bonusNote = `（${bonusNote}）× ${+easyMult.toFixed(1)} ＝ ${workPay}円 ※${sessionResults.length}もんの テスト`;
 
@@ -6110,6 +6597,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
                 gameData.top10List.sort((a, b) => a.timeSec - b.timeSec || b.accuracy - a.accuracy);
                 gameData.top10List = gameData.top10List.slice(0, 10);
             }
+            if (currentWorkType === 'mini') saveMiniResult();
             saveAllData();
 
             document.getElementById('gameScreen').classList.add('hidden');
@@ -6152,6 +6640,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
             document.getElementById('resAvgTime').textContent = `${avgSec}s`;
             document.getElementById('resAccuracy').textContent = `${accuracy}%`;
 
+            renderMiniResult();
             const weakBox = document.getElementById('sessionWeakList');
             weakBox.innerHTML = '';
             const slowItems = sessionResults.filter(r => (currentWorkType !== 'tegaki' && r.timeMs > 5000) || !r.correct);
