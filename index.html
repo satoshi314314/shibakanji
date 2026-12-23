@@ -433,7 +433,7 @@
                 <div class="flex items-center justify-between gap-2">
                     <div>
                         <h3 class="text-lg font-black text-rose-600">📝 ミニテスト</h3>
-                        <p class="text-xs font-bold text-slate-500">ヒントなしの 手書きテスト。まちがえた漢字が 今日の宿題！</p>
+                        <p class="text-xs font-bold text-slate-500">ヒントなしの 手書きテスト。まちがえた漢字が 今日の宿題！書けたら 1もん +<span class="tegaki-pay">200</span>円</p>
                     </div>
                     <div id="miniCounts" class="flex gap-1 flex-shrink-0"></div>
                 </div>
@@ -468,7 +468,7 @@
                 </button>
                 <button onclick="startWork('tegaki')" class="btn-pop bg-gradient-to-br from-emerald-400 to-teal-600 text-white p-4 rounded-3xl text-left border-2 border-emerald-300 flex items-center justify-between">
                     <div class="space-y-1">
-                        <span class="bg-white/25 text-[10px] font-black px-2 py-0.5 rounded-full">書けたら 1もん +10円 (10もん)</span>
+                        <span class="bg-white/25 text-[10px] font-black px-2 py-0.5 rounded-full">✨ いちばん高収入！書けたら 1もん +<span class="tegaki-pay">200</span>円</span>
                         <h3 class="text-lg font-black">✏️ 手書きれんしゅう</h3>
                         <p class="text-xs text-emerald-50 font-bold">マスに書くと 自動で まるつけ！</p>
                     </div>
@@ -3167,6 +3167,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
         const HOMO = {};
         KJ.forEach(o => o.words.forEach(w => { (HOMO[w.rt] = HOMO[w.rt] || new Set()).add(o.k); }));
         const RT_PARTS = [...new Set(KJ.flatMap(o => o.words.map(w => w.rt)))];
+        const TEGAKI_PAY = 200;  // 手書きで 書けた字 1もんの ボーナス（円）
         const FAST_MS = 2500;   // 2.5びょう以内に こたえると 神速ボーナス
 
         // ---------- 出題はんい（アカウントごとに ほぞん） ----------
@@ -3763,6 +3764,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
             }).join('') + '</div>';
         }
         function renderMiniCard() {
+            document.querySelectorAll('.tegaki-pay').forEach(e => { e.textContent = TEGAKI_PAY * spaceBonusMult(); });
             const box = document.getElementById('miniCounts');
             if (!box) return;
             box.innerHTML = [5, 10, 20].map(n => `<button type="button" onclick="setMiniCount(${n})" class="px-2.5 py-2 rounded-xl border-2 font-black text-xs ${n === miniCount() ? 'bg-rose-500 text-white border-rose-400' : 'bg-white text-slate-500 border-slate-200'}">${n}もん</button>`).join('');
@@ -5318,7 +5320,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
                 if (currentCombo > maxComboInSession) maxComboInSession = currentCombo;
                 const isFast = !tegaki && elapsedMs < FAST_MS;
                 playSound(isFast ? 'fast' : 'correct');
-                showFeedback(tegaki ? `✏️ 書けたね！ ${q.w.word}（${q.w.yomi}）` : isFast ? `⚡ 神速ボーナス +${15 + (hasFantasy('mecha') ? 5 : 0)}円！(${elapsedSec}秒)` : `✨ せいかい！(${elapsedSec}秒)`, isFast ? 'text-amber-500' : 'text-emerald-600');
+                showFeedback(tegaki ? `✏️ 書けたね！ +${TEGAKI_PAY * spaceBonusMult()}円 ${q.w.word}（${q.w.yomi}）` : isFast ? `⚡ 神速ボーナス +${15 + (hasFantasy('mecha') ? 5 : 0)}円！(${elapsedSec}秒)` : `✨ せいかい！(${elapsedSec}秒)`, isFast ? 'text-amber-500' : 'text-emerald-600');
                 qBox.classList.add('correct-flash');
                 setTimeout(() => qBox.classList.remove('correct-flash'), 300);
                 recordStat(q.k, elapsedMs, false);
@@ -6549,7 +6551,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
                 fxPlus += 40;
                 bonusNote += ` + 🥷しのびの報酬 40円`;
             } else if (currentWorkType === 'tegaki' || currentWorkType === 'mini') {
-                modeBonus = correctCount * 10;
+                // 書けた字 1もん TEGAKI_PAY円。ミニテストは あとで 問題の数ぶん かけ算するので、10もん分に なおしておく
+                const per = currentWorkType === 'mini' ? 10 / Math.max(5, Math.min(20, sessionResults.length)) : 1;
+                modeBonus = Math.round(correctCount * TEGAKI_PAY * per) * spaceBonusMult();
                 bonusNote += ` + ✏️書けたボーナス ${modeBonus}円`;
             } else if (currentWorkType === 'unit') {
                 if (!Array.isArray(gameData.clearedUnits)) gameData.clearedUnits = [];
