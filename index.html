@@ -323,6 +323,8 @@
 
         <!-- ==================== 1. おへや ==================== -->
         <section id="tab-room" class="space-y-4">
+            <!-- ⛄ 冬休みの宿題 -->
+            <div id="winterCard" class="hidden bg-white border-4 border-sky-300 rounded-3xl p-4 space-y-3"></div>
             <button onclick="startMission()" class="btn-pop w-full text-left bg-white/95 hover:bg-violet-50 border-2 border-violet-300 rounded-2xl p-3 shadow-sm flex items-center justify-between gap-2">
                 <div class="flex items-center gap-2.5">
                     <span class="text-2xl animate-pulse">💭</span>
@@ -654,7 +656,7 @@
             </div>
             <div class="flex gap-3">
                 <button onclick="switchTab('room')" class="btn-pop flex-1 py-3.5 bg-indigo-600 hover:bg-indigo-700 text-white font-black text-sm rounded-2xl border-2 border-indigo-400">🏠 おへやへ もどる</button>
-                <button onclick="retryCurrentWork()" class="btn-pop flex-1 py-3.5 bg-sky-500 hover:bg-sky-600 text-white font-black text-sm rounded-2xl border-2 border-sky-400">🔄 もういちど かせぐ！</button>
+                <button id="retryBtn" onclick="retryCurrentWork()" class="btn-pop flex-1 py-3.5 bg-sky-500 hover:bg-sky-600 text-white font-black text-sm rounded-2xl border-2 border-sky-400">🔄 もういちど かせぐ！</button>
             </div>
         </section>
     </main>
@@ -3773,9 +3775,11 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
             if (day) b.textContent = `📒 宿題の漢字を 見る（${day.date === miniToday() ? '今日' : day.date}・${day.miss.length}字）`;
         }
         function renderMiniResult() {
-            const mini = currentWorkType === 'mini', el = document.getElementById('miniResult');
-            el.classList.toggle('hidden', !mini);
-            document.getElementById('weakPanel').classList.toggle('hidden', mini);
+            const mini = currentWorkType === 'mini', winter = currentWorkType === 'winter', el = document.getElementById('miniResult');
+            el.classList.toggle('hidden', !mini && !winter);
+            document.getElementById('weakPanel').classList.toggle('hidden', mini || winter);
+            document.getElementById('retryBtn').classList.toggle('hidden', winter);
+            if (winter) { renderWinterResult(); return; }
             if (!mini) return;
             const ok = sessionResults.filter(r => r.correct).length, miss = gameData.miniHist[0].miss;
             document.getElementById('resultTitle').textContent = 'ミニテスト おつかれさま！';
@@ -3796,6 +3800,74 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
         }
         function closeHomework() { const m = document.getElementById('hwModal'); m.classList.add('hidden'); m.classList.remove('flex'); }
 
+        // ---------- ⛄ 冬休みの宿題（1回 約5分 × 4日分） ----------
+        // ・学年の 2学期の漢字から、えらぶ問題 8もん（読み4・書き4）＋ 書き取り 8もん
+        // ・4日間で おなじ字は 出ない。ただし まちがえた字は つぎの日の 書き取りに また出る（4字まで）
+        // ・さいごに まちがえた問題だけ、できるまで やり直し。やり直しが おわると「できた」に なる
+        const WINTER_DAYS = 4, WINTER_PICK = 8, WINTER_WRITE = 8, WINTER_AGAIN = 4;
+        const WINTER_DAY_BONUS = 300, WINTER_ALL_BONUS = 3000;
+        function winterData() {
+            if (!gameData.winter || !Array.isArray(gameData.winter.days)) gameData.winter = { g: 0, days: [], used: [], again: [] };
+            return gameData.winter;
+        }
+        function winterSeason() { const m = new Date().getMonth() + 1; return m === 12 || m === 1; }   // 12月と1月だけ カードを 出す
+        function setWinterGrade(g) { const w = winterData(); if (w.days.length) return; w.g = g; saveAllData(); playSound('tap'); renderWinterCard(); }
+        function winterQuestions() {
+            const w = winterData(), all = KJ.filter(o => o.g === w.g && TERMS[o.ti].t === 2);
+            const miss = o => (gameData.matrix[o.k] || {}).errors || 0;
+            const again = shuffled(w.again).slice(0, WINTER_AGAIN).map(k => KJ_BY[k]).filter(Boolean);
+            // まだ 出ていない字。アプリで よく まちがえている字を さきに、書き取りへ
+            const fresh = shuffled(all.filter(o => !w.used.includes(o.k) && !again.includes(o))).sort((a, b) => miss(b) - miss(a));
+            const write = again.concat(fresh.splice(0, WINTER_WRITE - again.length));
+            const pick = shuffled(fresh).slice(0, WINTER_PICK);
+            return shuffled(pick.map((o, i) => makeKanjiQ(o, i % 2 ? 'kaki' : 'yomi'))).concat(shuffled(write).map(o => makeKanjiQ(o, 'tegaki')));
+        }
+        function saveWinterDay() {
+            const w = winterData(), miss = sessionResults.filter(x => !x.correct);
+            w.used = [...new Set([...w.used, ...sessionResults.map(x => x.k)])];
+            const right = sessionResults.filter(x => x.correct).map(x => x.k);
+            w.again = [...new Set([...miss.map(x => x.k), ...w.again.filter(k => !right.includes(k))])];
+            w.days.push({ date: miniToday(), ok: sessionResults.length - miss.length, n: sessionResults.length, miss: miss.map(x => ({ k: x.k, word: x.word, yomi: x.yomi })) });
+        }
+        function winterDaysHtml() {
+            const w = winterData();
+            return '<div class="grid grid-cols-4 gap-1.5 text-center">' + Array.from({ length: WINTER_DAYS }, (_, i) => {
+                const d = w.days[i];
+                return `<div class="rounded-2xl border-2 py-2 ${d ? 'bg-sky-100 border-sky-300' : 'bg-slate-50 border-slate-200'}">
+                    <p class="text-xs font-black ${d ? 'text-sky-700' : 'text-slate-400'}">${i + 1}日目</p>
+                    <p class="text-2xl leading-tight">${d ? '💮' : '・'}</p>
+                    <p class="text-[11px] font-black text-slate-600">${d ? `${d.ok}/${d.n}` : 'まだ'}</p>
+                    <p class="text-[10px] font-bold text-slate-500">${d ? d.date.split('/').slice(1).join('/') : '&nbsp;'}</p></div>`;
+            }).join('') + '</div>';
+        }
+        function renderWinterCard() {
+            const el = document.getElementById('winterCard');
+            if (!el) return;
+            const w = winterData(), n = w.days.length, done = n >= WINTER_DAYS;
+            el.classList.toggle('hidden', !winterSeason());
+            const gb = g => `<button type="button" onclick="setWinterGrade(${g})" class="flex-1 py-2 rounded-xl border-2 font-black text-sm ${w.g === g ? 'bg-sky-600 text-white border-sky-500' : 'bg-white text-slate-600 border-slate-200'}">${g}年生</button>`;
+            el.innerHTML = `<div><h3 class="text-lg font-black text-sky-700">⛄ 冬休みの宿題${w.g ? `（${w.g}年生）` : ''}</h3>
+                <p class="text-xs font-bold text-slate-500">2学期の漢字を 1回 5分くらい。ぜんぶで 4日分。やり直しまで やったら 💮</p></div>`
+                + (n ? '' : `<div class="flex gap-2">${gb(5)}${gb(6)}</div>`)
+                + winterDaysHtml()
+                + (done ? `<p class="text-center text-base font-black text-rose-600">🎉 ${escapeHtml(currentUserName || '')} 宿題 ぜんぶ おわり！</p>
+                    <button type="button" onclick="openWinterMiss()" class="btn-pop w-full py-2.5 bg-amber-50 text-amber-800 font-black text-sm rounded-2xl border-2 border-amber-300">📒 まちがえた漢字を 見る</button>`
+                    : `<button type="button" onclick="startWork('winter')" ${w.g ? '' : 'disabled'} class="btn-pop w-full py-3 bg-sky-600 text-white font-black text-base rounded-2xl border-2 border-sky-500 disabled:opacity-40">${w.g ? `${n + 1}日目を はじめる` : '学年を えらんでね'}</button>`);
+        }
+        function openWinterMiss() {
+            const seen = new Set(), list = winterData().days.flatMap(d => d.miss).filter(m => !seen.has(m.k) && seen.add(m.k));
+            document.getElementById('hwBody').innerHTML = list.length ? hwListHtml(list) : '<p class="text-sm font-black text-emerald-600">🎉 まちがいなし！</p>';
+            const m = document.getElementById('hwModal');
+            m.classList.remove('hidden'); m.classList.add('flex');
+        }
+        function renderWinterResult() {
+            const w = winterData(), d = w.days[w.days.length - 1], done = w.days.length >= WINTER_DAYS;
+            document.getElementById('resultTitle').textContent = done ? '🎉 冬休みの宿題 ぜんぶ おわり！' : `${w.days.length}日目 おわり！`;
+            document.getElementById('miniResult').innerHTML = `<p class="text-sm font-black text-sky-700 mb-2">⛄ 冬休みの宿題　${escapeHtml(currentUserName || '')}</p>${winterDaysHtml()}
+                <p class="font-black text-slate-700 my-3">1回目の せいかい <span class="text-3xl text-rose-600">${d.ok}</span> / ${d.n}　${d.miss.length ? `→ やり直し ${d.miss.length}もん できた！` : '→ まんてん！'}</p>`
+                + (d.miss.length ? `<p class="text-sm font-black text-amber-800 mb-2">きょう やり直した漢字${done ? '' : '（つぎの日の 書き取りにも 出るよ）'}</p>${hwListHtml(d.miss)}` : '');
+        }
+
         // ---------- 手書きパッド ----------
         function tegakiPadHtml(k) {
             return `<div class="col-span-2 flex flex-col items-center gap-2">
@@ -3807,7 +3879,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
                     <button type="button" onclick="tegakiGiveUp()" class="btn-pop px-3 py-2.5 bg-white border-2 border-slate-200 rounded-2xl font-black text-xs text-slate-400">わからない</button>
                 </div></div>`;
         }
-        let tgCtx = null, tgStrokes = [], tgTries = 0;
+        let tgCtx = null, tgStrokes = [], tgTries = 0, tgTrace = false;
         function tgRedraw() {
             const cv = document.getElementById('tgCanvas');
             if (!tgCtx || !cv) return;
@@ -3931,6 +4003,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
             activeCat: 'aka',
             unlockedCats: ['aka'],
             clearedUnits: [],
+            winter: { g: 0, days: [], used: [], again: [] },
             miniCount: 10, miniHist: [], miniMiss: {},
             kanjiRange: { sel: 'term', range: [0, 1], units: [] },
             catExp: 0,
@@ -4140,6 +4213,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
             document.getElementById('headerRankBadge').textContent = getCompanyRank() + (sp().blessings ? ` 🏅${sp().blessings}` : '');
             updateSpaceNav();
 
+            renderWinterCard();
             document.getElementById('missionText').textContent = gameData.mission.label;
             document.getElementById('missionRewardBadge').innerHTML = `
                 <span class="text-[10px] font-bold text-slate-400 block">ほうしゅう</span>
@@ -4910,7 +4984,8 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
         function buildTenkey() { }
 
         function startWork(type, unit = 0) {
-            const pool = type === 'unit' ? KJ.filter(o => o.u === unit) : rangeKanji();
+            if (type === 'winter' && (!winterData().g || winterData().days.length >= WINTER_DAYS)) { switchTab('room'); return; }
+            const pool = type === 'winter' ? KJ : type === 'unit' ? KJ.filter(o => o.u === unit) : rangeKanji();
             if (!pool.length) { showToast('📚 出題はんいを えらんでね！'); playSound('wrong'); switchTab('work'); openRangeModal(); return; }
             currentWorkType = type;
             currentTargetDan = unit;
@@ -4930,10 +5005,10 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
             gScreen.classList.remove('hidden');
             gScreen.classList.add('flex');
 
-            const modeLabels = { speed: '⚡ スピードアタック', weakness: '🎯 にがて退治 (高収入)', race: '🏁 シバイヌ大レース', unit: `🎓 ${uname(UN[unit] || UN[0])} テスト`, tegaki: '✏️ 手書きれんしゅう', mini: '📝 ミニテスト' };
+            const modeLabels = { speed: '⚡ スピードアタック', weakness: '🎯 にがて退治 (高収入)', race: '🏁 シバイヌ大レース', unit: `🎓 ${uname(UN[unit] || UN[0])} テスト`, tegaki: '✏️ 手書きれんしゅう', mini: '📝 ミニテスト', winter: `⛄ 宿題 ${winterData().days.length + 1}日目` };
             document.getElementById('workModeBadge').textContent = modeLabels[type] || 'おしごと';
             document.getElementById('liveTimer').textContent = '0.0';
-            document.getElementById('fastHint').classList.toggle('hidden', type === 'tegaki' || type === 'mini');
+            document.getElementById('fastHint').classList.toggle('hidden', type === 'tegaki' || type === 'mini' || type === 'winter');
             document.getElementById('qTag').textContent = '';
             document.getElementById('qWord').innerHTML = '…';
             document.getElementById('qAsk').textContent = '';
@@ -4962,7 +5037,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
         function abortGame() {
             resetReview();
             stopTimers();
-            switchTab('work');
+            switchTab(currentWorkType === 'winter' ? 'room' : 'work');
         }
 
         function runCountdown(onComplete) {
@@ -4998,6 +5073,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
         }
 
         function generateQuestions(type, unit) {
+            if (type === 'winter') return winterQuestions();
             if (type === 'mini') return miniQuestions();
             if (type === 'unit') {
                 return shuffled(KJ.filter(o => o.u === unit)).map((o, i) => makeKanjiQ(o, i % 2 ? 'kaki' : 'yomi'));
@@ -5114,9 +5190,16 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
             const q = currentQuestion;
             let res;
             try { res = kcJudge(tgStrokes, q.k); } catch (e) { console.error(e); res = { ok: false, top: '' }; }
+            // なぞりは 画数が あっていれば ◯（読みとりの しっぱいで 終われなくなるのを ふせぐ）
+            if (tgTrace && reviewMode) {
+                const nk = KanjiCanvas.refPatterns[kcIdx[q.k]][1];
+                if (res.ok || Math.abs(tgStrokes.length - nk) <= 1) { tgShowMark(true); judgeAnswer(true); }
+                else { showFeedback(`お手本は ${nk}画だよ。1画ずつ なぞってみよう`, 'text-amber-600'); tegakiClear(); }
+                return;
+            }
             if (res.ok) { tgShowMark(true); judgeAnswer(true); return; }
             tgTries++;
-            if (currentWorkType === 'mini' && !reviewMode) {   // ミニテスト：ヒントなし・書きなおし 1回だけ
+            if ((currentWorkType === 'mini' || currentWorkType === 'winter') && !reviewMode) {   // ミニテスト・宿題：ヒントなし・書きなおし 1回だけ
                 if (tgTries < 2) {
                     showFeedback('読みとれなかったよ。ていねいに もう1回だけ 書いてみよう', 'text-amber-600');
                     tegakiClear();
@@ -5207,7 +5290,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
             document.getElementById('tenkey').innerHTML = '';
             const n = reviewItems.length;
             playSound('count');
-            showReviewOverlay('intro', `まちがえた ${n}もんを もういちど やってみよう。ここで おぼえれば もう だいじょうぶ！`, '※ 復習では おきゅうりょうは ふえないよ', 'やってみる！', 'curious');
+            showReviewOverlay('intro', currentWorkType === 'winter' ? `まちがえた ${n}もんを、できるまで やり直そう。ぜんぶ できたら 💮だよ！` : `まちがえた ${n}もんを もういちど やってみよう。ここで おぼえれば もう だいじょうぶ！`, '※ 復習では おきゅうりょうは ふえないよ', 'やってみる！', 'curious');
         }
 
         function reviewOverlayGo() {
@@ -5238,6 +5321,11 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
             const pad = document.getElementById('tenkey');
             if (q.type === 'tegaki') { pad.innerHTML = tegakiPadHtml(q.k); setupTegakiPad(); }
             else pad.innerHTML = choiceButtonsHtml(q, 'answerChoice');
+            tgTrace = currentWorkType === 'winter' && q.type === 'tegaki' && item.tries >= 2;
+            if (tgTrace) {   // 2回 やり直しても 書けないときは お手本を なぞる
+                document.getElementById('tgAns').hidden = false;
+                document.getElementById('qAsk').textContent = 'うすい お手本を なぞって、形を おぼえよう';
+            }
             const fbEl = document.getElementById('feedbackMessage');
             fbEl.classList.remove('opacity-100');
             fbEl.classList.add('opacity-0');
@@ -5259,7 +5347,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
                 qBox.classList.add('correct-flash');
                 setTimeout(() => qBox.classList.remove('correct-flash'), 300);
             } else {
-                const more = item.tries < 2;
+                const more = item.tries < 2 || currentWorkType === 'winter';   // 宿題は できるまで
                 if (more) reviewQueue.push(item);   // さいごに もう1回
                 playSound('wrong');
                 const pad = document.getElementById('tgPad');
@@ -5318,13 +5406,13 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
             if (ok) {
                 currentCombo++;
                 if (currentCombo > maxComboInSession) maxComboInSession = currentCombo;
-                const isFast = !tegaki && elapsedMs < FAST_MS;
+                const isFast = !tegaki && currentWorkType !== 'winter' && elapsedMs < FAST_MS;
                 playSound(isFast ? 'fast' : 'correct');
                 showFeedback(tegaki ? `✏️ 書けたね！ +${TEGAKI_PAY * spaceBonusMult()}円 ${q.w.word}（${q.w.yomi}）` : isFast ? `⚡ 神速ボーナス +${15 + (hasFantasy('mecha') ? 5 : 0)}円！(${elapsedSec}秒)` : `✨ せいかい！(${elapsedSec}秒)`, isFast ? 'text-amber-500' : 'text-emerald-600');
                 qBox.classList.add('correct-flash');
                 setTimeout(() => qBox.classList.remove('correct-flash'), 300);
                 recordStat(q.k, elapsedMs, false);
-                sessionResults.push({ k: q.k, word: q.w.word, yomi: q.w.yomi, timeMs: elapsedMs, correct: true, fast: isFast });
+                sessionResults.push({ k: q.k, word: q.w.word, yomi: q.w.yomi, timeMs: elapsedMs, correct: true, fast: isFast, tegaki });
                 eggTick();
                 if (race) raceOnAnswer(true, isFast);
             } else {
@@ -5343,7 +5431,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
             }
             currentQuestionIndex++;
             // 10もんごと（と さいご）に ふくしゅう。レースは ゴールしてから
-            const blockEnd = currentWorkType !== 'race' && currentWorkType !== 'mini' && (currentQuestionIndex % REVIEW_EVERY === 0 || currentQuestionIndex >= questionQueue.length);
+            const blockEnd = currentWorkType !== 'race' && currentWorkType !== 'mini' && ((currentWorkType !== 'winter' && currentQuestionIndex % REVIEW_EVERY === 0) || currentQuestionIndex >= questionQueue.length);
             const seq = workSeq;
             setTimeout(() => { if (seq === workSeq) (blockEnd ? endOfBlock : loadNextQuestion)(); }, ok ? (tegaki ? 1100 : 500) : (tegaki ? 2200 : 1500));
         }
@@ -6565,6 +6653,12 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
                 }
             }
 
+            if (currentWorkType === 'winter') {
+                const last = winterData().days.length + 1 >= WINTER_DAYS;
+                modeBonus = sessionResults.filter(x => x.correct && x.tegaki).length * TEGAKI_PAY * spaceBonusMult() + WINTER_DAY_BONUS + (last ? WINTER_ALL_BONUS : 0);
+                bonusNote += ` + ⛄宿題ボーナス ${modeBonus}円${last ? '（ぜんぶ おわった お祝い ' + WINTER_ALL_BONUS + '円 こみ）' : ''}`;
+            }
+
             // 単元テストは 問題の数で お給料が かわる（10もんで ふつう）
             let easyMult = 1;
             if (currentWorkType === 'unit' || currentWorkType === 'mini') easyMult = Math.max(0.5, Math.min(2, sessionResults.length / 10));
@@ -6602,6 +6696,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
                 gameData.top10List = gameData.top10List.slice(0, 10);
             }
             if (currentWorkType === 'mini') saveMiniResult();
+            if (currentWorkType === 'winter') saveWinterDay();
             saveAllData();
 
             document.getElementById('gameScreen').classList.add('hidden');
